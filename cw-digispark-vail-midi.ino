@@ -5,8 +5,10 @@
 #define hpb PB0
 #define lpb PB1
 
+byte sm;
 byte dd;
 byte hd;
+byte kd;
 
 byte gd()
 {
@@ -31,14 +33,46 @@ void sn(byte n, byte v)
   USBMIDI.write(v ? 0x7f : 0x00);
 }
 
+void say_s()
+{
+  byte i;
+
+  for (i = 0; i < 3; i++) {
+    lo(1);
+    delay(60);
+    lo(0);
+    delay(60);
+  }
+}
+
 void setup()
 {
   DDRB &= (byte)~(_BV(dpb) | _BV(hpb));
   PORTB |= _BV(dpb) | _BV(hpb);
   DDRB |= _BV(lpb);
 
+  unsigned long t = millis();
+  unsigned long h = 0;
+
+  while (millis() - t < 1500) {
+    USBMIDI.poll();
+    while (USBMIDI.available()) USBMIDI.read();
+
+    if (gd() || gh()) {
+      if (!h) h = millis();
+
+      if (millis() - h > 900) {
+        sm = 1;
+        break;
+      }
+    } else h = 0;
+  }
+
   dd = gd();
   hd = gh();
+  kd = dd || hd;
+
+  if (sm) say_s();
   lo(0);
 }
 
@@ -49,6 +83,20 @@ void loop()
 
   byte d = gd();
   byte h = gh();
+
+  if (sm) {
+    byte k = d || h;
+
+    if (k != kd) {
+      kd = k;
+
+      sn(0, k);
+      USBMIDI.flush();
+    }
+
+    lo(k);
+    return;
+  }
 
   if (d != dd) {
     dd = d;
