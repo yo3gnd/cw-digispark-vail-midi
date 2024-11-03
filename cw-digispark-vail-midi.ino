@@ -1,10 +1,22 @@
 #include "src/usbmidi.h"
 #include <avr/io.h>
 
-byte on;
-unsigned long nt;
-
+#define dpb PB2
+#define hpb PB0
 #define lpb PB1
+
+byte dd;
+byte hd;
+
+byte gd()
+{
+  return !(PINB & _BV(dpb));
+}
+
+byte gh()
+{
+  return !(PINB & _BV(hpb));
+}
 
 void lo(byte v)
 {
@@ -21,7 +33,12 @@ void sn(byte n, byte v)
 
 void setup()
 {
+  DDRB &= (byte)~(_BV(dpb) | _BV(hpb));
+  PORTB |= _BV(dpb) | _BV(hpb);
   DDRB |= _BV(lpb);
+
+  dd = gd();
+  hd = gh();
   lo(0);
 }
 
@@ -30,11 +47,22 @@ void loop()
   USBMIDI.poll();
   while (USBMIDI.available()) USBMIDI.read();
 
-  if ((long)(millis() - nt) < 0) return;
+  byte d = gd();
+  byte h = gh();
 
-  on = !on;
-  nt = millis() + (on ? 250 : 750);
-  lo(on);
-  sn(1, on);
-  USBMIDI.flush();
+  if (d != dd) {
+    dd = d;
+
+    sn(1, d);
+    USBMIDI.flush();
+  }
+
+  if (h != hd) {
+    hd = h;
+
+    sn(2, h);
+    USBMIDI.flush();
+  }
+
+  lo(d || h);
 }
