@@ -1,4 +1,5 @@
 #include "src/usbmidi.h"
+#include "cw.h"
 #include <avr/io.h>
 
 #define dpb PB2
@@ -33,16 +34,32 @@ void sn(byte n, byte v)
   USBMIDI.write(v ? 0x7f : 0x00);
 }
 
-void say_s()
+void chr_gap()
 {
-  byte i;
+  delay(120);
+}
 
-  for (i = 0; i < 3; i++) {
-    lo(1);
-    delay(60);
-    lo(0);
-    delay(60);
-  }
+void say_pd()
+{
+  led_dit();
+  led_dah();
+  led_dah();
+  led_dit();
+  chr_gap();
+
+  led_dah();
+  led_dit();
+  led_dit();
+}
+
+void say_st()
+{
+  led_dit();
+  led_dit();
+  led_dit();
+  chr_gap();
+
+  led_dah();
 }
 
 void setup()
@@ -72,7 +89,8 @@ void setup()
   hd = gh();
   kd = dd || hd;
 
-  if (sm) say_s();
+  if (sm) say_st();
+  else say_pd();
   lo(0);
 }
 
