@@ -10,6 +10,9 @@ byte sm;
 byte dd;
 byte hd;
 byte kd;
+byte o0;
+byte o1;
+byte o2;
 
 byte gd()
 {
@@ -32,6 +35,22 @@ void sn(byte n, byte v)
   USBMIDI.write(v ? 0x90 : 0x80);
   USBMIDI.write(n);
   USBMIDI.write(v ? 0x7f : 0x00);
+}
+
+void up_o()
+{
+  lo(o0 || o1 || o2);
+}
+
+void sx(byte n, byte v)
+{
+  if (n == 0) o0 = v;
+  if (n == 1) o1 = v;
+  if (n == 2) o2 = v;
+
+  sn(n, v);
+  USBMIDI.flush();
+  up_o();
 }
 
 void chr_gap()
@@ -91,7 +110,7 @@ void setup()
 
   if (sm) say_st();
   else say_pd();
-  lo(0);
+  up_o();
 }
 
 void loop()
@@ -108,27 +127,21 @@ void loop()
     if (k != kd) {
       kd = k;
 
-      sn(0, k);
-      USBMIDI.flush();
+      sx(0, k);
     }
 
-    lo(k);
     return;
   }
 
   if (d != dd) {
     dd = d;
 
-    sn(1, d);
-    USBMIDI.flush();
+    sx(1, d);
   }
 
   if (h != hd) {
     hd = h;
 
-    sn(2, h);
-    USBMIDI.flush();
+    sx(2, h);
   }
-
-  lo(d || h);
 }
