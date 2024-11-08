@@ -28,3 +28,31 @@ void led_dah()
   led_off();
   delay(60);
 }
+
+void led_chr_gap()
+{
+  delay(120);
+}
+
+void say_pd()
+{
+  led_dit();
+  led_dah();
+  led_dah();
+  led_dit();
+  led_chr_gap();
+
+  led_dah();
+  led_dit();
+  led_dit();
+}
+
+void say_st()
+{
+  led_dit();
+  led_dit();
+  led_dit();
+  led_chr_gap();
+
+  led_dah();
+}

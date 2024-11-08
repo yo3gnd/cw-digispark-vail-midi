@@ -1,5 +1,6 @@
 #include "src/usbmidi.h"
 #include "cw.h"
+#include "keyer.h"
 #include <avr/io.h>
 
 #define dpb PB2
@@ -11,145 +12,117 @@ byte sm;
 byte dd;
 byte hd;
 byte kd;
-byte o0;
-byte ko;
-byte st;
-byte q0;
-byte q1;
-byte qn;
-byte p0;
-byte p1;
+byte straight_output;
+byte keyer_output;
+byte keyer_state;
+byte queue_head;
+byte queue_next;
+byte queue_len;
+byte dit_mem;
+byte dah_mem;
 unsigned long et;
 
-byte gd()
+byte gpio_read_dit()
 {
   return !(PINB & _BV(dpb));
 }
 
-byte gh()
+byte gpio_read_dah()
 {
   return !(PINB & _BV(hpb));
 }
 
-void lo(byte v)
+void set_led(byte v)
 {
   if (v) PORTB |= _BV(lpb);
   else PORTB &= (byte)~_BV(lpb);
 }
 
-void sn(byte n, byte v)
+void midi_note(byte n, byte v)
 {
   USBMIDI.write(v ? 0x90 : 0x80);
   USBMIDI.write(n);
   USBMIDI.write(v ? 0x7f : 0x00);
 }
 
-void up_o()
+void update_output()
 {
-  lo(o0 || ko);
+  set_led(straight_output || keyer_output);
 }
 
-void sx(byte n, byte v)
+void send_note(byte n, byte v)
 {
-  sn(n, v);
+  midi_note(n, v);
   USBMIDI.flush();
 }
 
-void s0(byte v)
+void send_straight(byte v)
 {
-  o0 = v;
-  sn(0, v);
+  straight_output = v;
+  midi_note(0, v);
   USBMIDI.flush();
-  up_o();
+  update_output();
 }
 
-void qa(byte k)
+void queue_add(byte k)
 {
-  if (qn && q0 == k) return;
-  if (qn > 1 && q1 == k) return;
+  if (queue_len && queue_head == k) return;
+  if (queue_len > 1 && queue_next == k) return;
 
-  if (!qn) q0 = k;
-  else if (qn == 1) q1 = k;
+  if (!queue_len) queue_head = k;
+  else if (queue_len == 1) queue_next = k;
   else return;
 
-  qn++;
+  queue_len++;
 }
 
-byte qs()
+byte queue_shift()
 {
   byte k;
 
-  if (!qn) return 255;
+  if (!queue_len) return 255;
 
-  k = q0;
-  qn--;
-  if (qn) q0 = q1;
+  k = queue_head;
+  queue_len--;
+  if (queue_len) queue_head = queue_next;
   return k;
 }
 
-void go(byte e)
+void keyer_start(byte e)
 {
-  st = e + 1;
+  keyer_state = e ? keyer_dah : keyer_dit;
   et = millis() + (e ? dit_ms * 3 : dit_ms);
-  ko = 1;
-  up_o();
+  keyer_output = 1;
+  update_output();
 }
 
-void tk()
+void keyer_tick()
 {
-  if (!st) {
-    if (p0) qa(0);
-    if (p1) qa(1);
+  if (keyer_state == keyer_idle) {
+    if (dit_mem) queue_add(0);
+    if (dah_mem) queue_add(1);
 
-    byte e = qs();
-    if (e != 255) go(e);
+    byte e = queue_shift();
+    if (e != 255) keyer_start(e);
     return;
   }
 
   if ((long)(millis() - et) < 0) return;
 
-  if (st == 1 || st == 2) {
-    ko = 0;
-    up_o();
-    st = 3;
+  if (keyer_state == keyer_dit || keyer_state == keyer_dah) {
+    keyer_output = 0;
+    update_output();
+    keyer_state = keyer_gap;
     et = millis() + dit_ms;
     return;
   }
 
-  if (p0) qa(0);
-  if (p1) qa(1);
+  if (dit_mem) queue_add(0);
+  if (dah_mem) queue_add(1);
 
-  byte e = qs();
-  if (e != 255) go(e);
-  else st = 0;
-}
-
-void chr_gap()
-{
-  delay(120);
-}
-
-void say_pd()
-{
-  led_dit();
-  led_dah();
-  led_dah();
-  led_dit();
-  chr_gap();
-
-  led_dah();
-  led_dit();
-  led_dit();
-}
-
-void say_st()
-{
-  led_dit();
-  led_dit();
-  led_dit();
-  chr_gap();
-
-  led_dah();
+  byte e = queue_shift();
+  if (e != 255) keyer_start(e);
+  else keyer_state = keyer_idle;
 }
 
 void setup()
@@ -165,7 +138,7 @@ void setup()
     USBMIDI.poll();
     while (USBMIDI.available()) USBMIDI.read();
 
-    if (gd() || gh()) {
+    if (gpio_read_dit() || gpio_read_dah()) {
       if (!h) h = millis();
 
       if (millis() - h > 900) {
@@ -175,15 +148,15 @@ void setup()
     } else h = 0;
   }
 
-  dd = gd();
-  hd = gh();
+  dd = gpio_read_dit();
+  hd = gpio_read_dah();
   kd = dd || hd;
-  p0 = dd;
-  p1 = hd;
+  dit_mem = dd;
+  dah_mem = hd;
 
   if (sm) say_st();
   else say_pd();
-  up_o();
+  update_output();
 }
 
 void loop()
@@ -191,8 +164,8 @@ void loop()
   USBMIDI.poll();
   while (USBMIDI.available()) USBMIDI.read();
 
-  byte d = gd();
-  byte h = gh();
+  byte d = gpio_read_dit();
+  byte h = gpio_read_dah();
 
   if (sm) {
     byte k = d || h;
@@ -200,7 +173,7 @@ void loop()
     if (k != kd) {
       kd = k;
 
-      s0(k);
+      send_straight(k);
     }
 
     return;
@@ -209,18 +182,18 @@ void loop()
   if (d != dd) {
     dd = d;
 
-    sx(1, d);
-    p0 = d;
-    if (d) qa(0);
+    send_note(1, d);
+    dit_mem = d;
+    if (d) queue_add(0);
   }
 
   if (h != hd) {
     hd = h;
 
-    sx(2, h);
-    p1 = h;
-    if (h) qa(1);
+    send_note(2, h);
+    dah_mem = h;
+    if (h) queue_add(1);
   }
 
-  tk();
+  keyer_tick();
 }
