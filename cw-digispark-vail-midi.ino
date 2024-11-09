@@ -154,6 +154,8 @@ void setup()
   dit_mem = dd;
   dah_mem = hd;
 
+  PORTB &= (byte)~_BV(lpb);
+  delay(300);
   if (sm) say_st();
   else say_pd();
   update_output();
