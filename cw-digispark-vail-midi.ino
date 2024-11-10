@@ -15,11 +15,9 @@ byte kd;
 byte straight_output;
 byte keyer_output;
 byte keyer_state;
-byte queue_head;
-byte queue_next;
-byte queue_len;
 byte dit_mem;
 byte dah_mem;
+byte last_elem;
 unsigned long et;
 
 byte gpio_read_dit()
@@ -64,32 +62,32 @@ void send_straight(byte v)
   update_output();
 }
 
-void queue_add(byte k)
+void keyer_latch()
 {
-  if (queue_len && queue_head == k) return;
-  if (queue_len > 1 && queue_next == k) return;
-
-  if (!queue_len) queue_head = k;
-  else if (queue_len == 1) queue_next = k;
-  else return;
-
-  queue_len++;
+  if (dd) dit_mem = 1;
+  if (hd) dah_mem = 1;
 }
 
-byte queue_shift()
+byte keyer_next()
 {
-  byte k;
+  keyer_latch();
 
-  if (!queue_len) return 255;
+  if (dit_mem && dah_mem) {
+    if (last_elem == 0) return 1;
+    if (last_elem == 1) return 0;
+  }
 
-  k = queue_head;
-  queue_len--;
-  if (queue_len) queue_head = queue_next;
-  return k;
+  if (dit_mem) return 0;
+  if (dah_mem) return 1;
+  return 255;
 }
 
 void keyer_start(byte e)
 {
+  if (e) dah_mem = 0;
+  else dit_mem = 0;
+
+  last_elem = e;
   keyer_state = e ? keyer_dah : keyer_dit;
   et = millis() + (e ? dit_ms * 3 : dit_ms);
   keyer_output = 1;
@@ -99,10 +97,7 @@ void keyer_start(byte e)
 void keyer_tick()
 {
   if (keyer_state == keyer_idle) {
-    if (dit_mem) queue_add(0);
-    if (dah_mem) queue_add(1);
-
-    byte e = queue_shift();
+    byte e = keyer_next();
     if (e != 255) keyer_start(e);
     return;
   }
@@ -117,10 +112,7 @@ void keyer_tick()
     return;
   }
 
-  if (dit_mem) queue_add(0);
-  if (dah_mem) queue_add(1);
-
-  byte e = queue_shift();
+  byte e = keyer_next();
   if (e != 255) keyer_start(e);
   else keyer_state = keyer_idle;
 }
@@ -151,8 +143,9 @@ void setup()
   dd = gpio_read_dit();
   hd = gpio_read_dah();
   kd = dd || hd;
-  dit_mem = dd;
-  dah_mem = hd;
+  dit_mem = 0;
+  dah_mem = 0;
+  last_elem = 255;
 
   PORTB &= (byte)~_BV(lpb);
   delay(300);
@@ -185,16 +178,14 @@ void loop()
     dd = d;
 
     send_note(1, d);
-    dit_mem = d;
-    if (d) queue_add(0);
+    if (d) dit_mem = 1;
   }
 
   if (h != hd) {
     hd = h;
 
     send_note(2, h);
-    dah_mem = h;
-    if (h) queue_add(1);
+    if (h) dah_mem = 1;
   }
 
   keyer_tick();
