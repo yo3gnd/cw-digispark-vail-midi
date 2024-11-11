@@ -15,9 +15,9 @@ byte kd;
 byte straight_output;
 byte keyer_output;
 byte keyer_state;
-byte dit_mem;
-byte dah_mem;
-byte last_elem;
+byte kp[2];
+byte q[4];
+byte qn;
 unsigned long et;
 
 byte gpio_read_dit()
@@ -62,32 +62,46 @@ void send_straight(byte v)
   update_output();
 }
 
-void keyer_latch()
+void queue_add(byte k)
 {
-  if (dd) dit_mem = 1;
-  if (hd) dah_mem = 1;
+  byte i;
+
+  for (i = 0; i < qn; i++)
+    if (q[i] == k) return;
+
+  if (qn < 4) q[qn++] = k;
+}
+
+byte queue_shift()
+{
+  byte i, k;
+
+  if (!qn) return 255;
+
+  k = q[0];
+  for (i = 1; i < qn; i++) q[i - 1] = q[i];
+  qn--;
+  return k;
+}
+
+void keyer_set(byte k, byte v)
+{
+  kp[k] = v;
+  if (v) queue_add(k);
 }
 
 byte keyer_next()
 {
-  keyer_latch();
+  byte k;
 
-  if (dit_mem && dah_mem) {
-    if (last_elem == 0) return 1;
-    if (last_elem == 1) return 0;
-  }
+  for (k = 0; k < 2; k++)
+    if (kp[k]) queue_add(k);
 
-  if (dit_mem) return 0;
-  if (dah_mem) return 1;
-  return 255;
+  return queue_shift();
 }
 
 void keyer_start(byte e)
 {
-  if (e) dah_mem = 0;
-  else dit_mem = 0;
-
-  last_elem = e;
   keyer_state = e ? keyer_dah : keyer_dit;
   et = millis() + (e ? dit_ms * 3 : dit_ms);
   keyer_output = 1;
@@ -143,9 +157,9 @@ void setup()
   dd = gpio_read_dit();
   hd = gpio_read_dah();
   kd = dd || hd;
-  dit_mem = 0;
-  dah_mem = 0;
-  last_elem = 255;
+  kp[0] = dd;
+  kp[1] = hd;
+  qn = 0;
 
   PORTB &= (byte)~_BV(lpb);
   delay(300);
@@ -156,11 +170,10 @@ void setup()
 
 void loop()
 {
-  USBMIDI.poll();
-  while (USBMIDI.available()) USBMIDI.read();
-
   byte d = gpio_read_dit();
   byte h = gpio_read_dah();
+  byte md = 0;
+  byte mh = 0;
 
   if (sm) {
     byte k = d || h;
@@ -176,17 +189,21 @@ void loop()
 
   if (d != dd) {
     dd = d;
-
-    send_note(1, d);
-    if (d) dit_mem = 1;
+    keyer_set(0, d);
+    md = 1;
   }
 
   if (h != hd) {
     hd = h;
-
-    send_note(2, h);
-    if (h) dah_mem = 1;
+    keyer_set(1, h);
+    mh = 1;
   }
 
   keyer_tick();
+
+  if (md) send_note(1, d);
+  if (mh) send_note(2, h);
+
+  USBMIDI.poll();
+  while (USBMIDI.available()) USBMIDI.read();
 }
