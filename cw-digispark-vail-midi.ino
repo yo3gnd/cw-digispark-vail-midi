@@ -16,8 +16,13 @@ byte straight_output;
 byte keyer_output;
 byte keyer_state;
 byte kp[2];
-byte q[4];
-byte qn;
+byte pm;
+byte ke;
+byte lk;
+byte mn[8];
+byte mv[8];
+byte mi;
+byte mq;
 unsigned long et;
 
 byte gpio_read_dit()
@@ -62,46 +67,63 @@ void send_straight(byte v)
   update_output();
 }
 
-void queue_add(byte k)
+void mq_add(byte n, byte v)
 {
-  byte i;
+  byte t;
 
-  for (i = 0; i < qn; i++)
-    if (q[i] == k) return;
+  if (mq > 7) return;
 
-  if (qn < 4) q[qn++] = k;
+  t = mi + mq;
+  if (t > 7) t -= 8;
+
+  mn[t] = n;
+  mv[t] = v;
+  mq++;
 }
 
-byte queue_shift()
+void mq_send()
 {
-  byte i, k;
+  if (!mq) return;
 
-  if (!qn) return 255;
-
-  k = q[0];
-  for (i = 1; i < qn; i++) q[i - 1] = q[i];
-  qn--;
-  return k;
+  send_note(mn[mi], mv[mi]);
+  mi++;
+  if (mi > 7) mi = 0;
+  mq--;
 }
 
 void keyer_set(byte k, byte v)
 {
   kp[k] = v;
-  if (v) queue_add(k);
+  if (!v) return;
+
+  lk = k;
+  if (keyer_state != keyer_idle) pm |= _BV(k);
 }
 
 byte keyer_next()
 {
-  byte k;
+  byte o;
 
-  for (k = 0; k < 2; k++)
-    if (kp[k]) queue_add(k);
+  if (ke < 2) {
+    o = ke ^ 1;
 
-  return queue_shift();
+    if (pm & _BV(o)) return o;
+    if (kp[0] && kp[1]) return o;
+    if (kp[ke]) return ke;
+    if (pm & _BV(ke)) return ke;
+    return 255;
+  }
+
+  if (kp[0] && kp[1]) return lk;
+  if (kp[0]) return 0;
+  if (kp[1]) return 1;
+  return 255;
 }
 
 void keyer_start(byte e)
 {
+  ke = e;
+  pm = 0;
   keyer_state = e ? keyer_dah : keyer_dit;
   et = millis() + (e ? dit_ms * 3 : dit_ms);
   keyer_output = 1;
@@ -128,7 +150,11 @@ void keyer_tick()
 
   byte e = keyer_next();
   if (e != 255) keyer_start(e);
-  else keyer_state = keyer_idle;
+  else {
+    keyer_state = keyer_idle;
+    ke = 255;
+    pm = 0;
+  }
 }
 
 void setup()
@@ -159,7 +185,9 @@ void setup()
   kd = dd || hd;
   kp[0] = dd;
   kp[1] = hd;
-  qn = 0;
+  pm = 0;
+  ke = 255;
+  lk = hd ? 1 : 0;
 
   PORTB &= (byte)~_BV(lpb);
   delay(300);
@@ -201,8 +229,10 @@ void loop()
 
   keyer_tick();
 
-  if (md) send_note(1, d);
-  if (mh) send_note(2, h);
+  if (md) mq_add(1, d);
+  if (mh) mq_add(2, h);
+
+  mq_send();
 
   USBMIDI.poll();
   while (USBMIDI.available()) USBMIDI.read();
