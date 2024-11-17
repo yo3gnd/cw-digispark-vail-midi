@@ -3,47 +3,47 @@
 #include "keyer.h"
 #include <avr/io.h>
 
-#define dpb PB2
-#define hpb PB0
-#define lpb PB1
+#define pin_dit PB2
+#define pin_dah PB0
+#define pin_out PB1
 #define dit_ms 60
 #define db_ms 4
 
-byte sm;
-byte dd;
-byte hd;
-byte rd;
-byte rh;
-byte kd;
+byte straight_mode;
+byte dit_state;
+byte dah_state;
+byte dit_raw;
+byte dah_raw;
+byte straight_down;
 byte straight_output;
 byte keyer_output;
 byte keyer_state;
-byte kp[2];
-byte ke;
-byte q[4];
-byte qn;
-byte mn[8];
-byte mv[8];
-byte mi;
-byte mq;
-unsigned long dt;
-unsigned long ht;
-unsigned long et;
+byte paddle_pressed[2];
+byte current_elem;
+byte elem_q[4];
+byte elem_q_len;
+byte midi_note_q[8];
+byte midi_vel_q[8];
+byte midi_q_head;
+byte midi_q_len;
+unsigned long dit_changed_at;
+unsigned long dah_changed_at;
+unsigned long elem_deadline;
 
 byte gpio_read_dit()
 {
-  return !(PINB & _BV(dpb));
+  return !(PINB & _BV(pin_dit));
 }
 
 byte gpio_read_dah()
 {
-  return !(PINB & _BV(hpb));
+  return !(PINB & _BV(pin_dah));
 }
 
 void set_led(byte v)
 {
-  if (v) PORTB |= _BV(lpb);
-  else PORTB &= (byte)~_BV(lpb);
+  if (v) PORTB |= _BV(pin_out);
+  else PORTB &= (byte)~_BV(pin_out);
 }
 
 void midi_note(byte n, byte v)
@@ -76,51 +76,51 @@ void mq_add(byte n, byte v)
 {
   byte t;
 
-  if (mq > 7) return;
+  if (midi_q_len > 7) return;
 
-  t = mi + mq;
+  t = midi_q_head + midi_q_len;
   if (t > 7) t -= 8;
 
-  mn[t] = n;
-  mv[t] = v;
-  mq++;
+  midi_note_q[t] = n;
+  midi_vel_q[t] = v;
+  midi_q_len++;
 }
 
 void mq_send()
 {
-  if (!mq) return;
+  if (!midi_q_len) return;
 
-  send_note(mn[mi], mv[mi]);
-  mi++;
-  if (mi > 7) mi = 0;
-  mq--;
+  send_note(midi_note_q[midi_q_head], midi_vel_q[midi_q_head]);
+  midi_q_head++;
+  if (midi_q_head > 7) midi_q_head = 0;
+  midi_q_len--;
 }
 
 void queue_add(byte k)
 {
   byte i;
 
-  for (i = 0; i < qn; i++)
-    if (q[i] == k) return;
+  for (i = 0; i < elem_q_len; i++)
+    if (elem_q[i] == k) return;
 
-  if (qn < 4) q[qn++] = k;
+  if (elem_q_len < 4) elem_q[elem_q_len++] = k;
 }
 
 byte queue_shift()
 {
   byte i, k;
 
-  if (!qn) return 255;
+  if (!elem_q_len) return 255;
 
-  k = q[0];
-  for (i = 1; i < qn; i++) q[i - 1] = q[i];
-  qn--;
+  k = elem_q[0];
+  for (i = 1; i < elem_q_len; i++) elem_q[i - 1] = elem_q[i];
+  elem_q_len--;
   return k;
 }
 
 void keyer_set(byte k, byte v)
 {
-  kp[k] = v;
+  paddle_pressed[k] = v;
   if (v) queue_add(k);
 }
 
@@ -129,16 +129,16 @@ byte keyer_next()
   byte k;
 
   for (k = 0; k < 2; k++)
-    if (kp[k]) queue_add(k);
+    if (paddle_pressed[k]) queue_add(k);
 
   return queue_shift();
 }
 
 void keyer_start(byte e, unsigned long now)
 {
-  ke = e;
+  current_elem = e;
   keyer_state = e ? keyer_dah : keyer_dit;
-  et = now + (e ? dit_ms * 3 : dit_ms);
+  elem_deadline = now + (e ? dit_ms * 3 : dit_ms);
   keyer_output = 1;
   update_output();
 }
@@ -151,13 +151,13 @@ void keyer_tick(unsigned long now)
     return;
   }
 
-  if ((long)(now - et) < 0) return;
+  if ((long)(now - elem_deadline) < 0) return;
 
   if (keyer_state == keyer_dit || keyer_state == keyer_dah) {
     keyer_output = 0;
     update_output();
     keyer_state = keyer_gap;
-    et = now + dit_ms;
+    elem_deadline = now + dit_ms;
     return;
   }
 
@@ -165,48 +165,48 @@ void keyer_tick(unsigned long now)
   if (e != 255) keyer_start(e, now);
   else {
     keyer_state = keyer_idle;
-    ke = 255;
+    current_elem = 255;
   }
 }
 
 void setup()
 {
-  DDRB &= (byte)~(_BV(dpb) | _BV(hpb));
-  PORTB |= _BV(dpb) | _BV(hpb);
-  DDRB |= _BV(lpb);
+  DDRB &= (byte)~(_BV(pin_dit) | _BV(pin_dah));
+  PORTB |= _BV(pin_dit) | _BV(pin_dah);
+  DDRB |= _BV(pin_out);
 
-  unsigned long t = millis();
-  unsigned long h = 0;
+  unsigned long boot_start = millis();
+  unsigned long held_since = 0;
 
-  while (millis() - t < 1500) {
+  while (millis() - boot_start < 1500) {
     USBMIDI.poll();
     while (USBMIDI.available()) USBMIDI.read();
 
     if (gpio_read_dit() || gpio_read_dah()) {
-      if (!h) h = millis();
+      if (!held_since) held_since = millis();
 
-      if (millis() - h > 900) {
-        sm = 1;
+      if (millis() - held_since > 900) {
+        straight_mode = 1;
         break;
       }
-    } else h = 0;
+    } else held_since = 0;
   }
 
-  dd = gpio_read_dit();
-  hd = gpio_read_dah();
-  rd = dd;
-  rh = hd;
-  kd = dd || hd;
-  kp[0] = dd;
-  kp[1] = hd;
-  ke = 255;
-  qn = 0;
-  dt = millis();
-  ht = dt;
+  dit_state = gpio_read_dit();
+  dah_state = gpio_read_dah();
+  dit_raw = dit_state;
+  dah_raw = dah_state;
+  straight_down = dit_state || dah_state;
+  paddle_pressed[0] = dit_state;
+  paddle_pressed[1] = dah_state;
+  current_elem = 255;
+  elem_q_len = 0;
+  dit_changed_at = millis();
+  dah_changed_at = dit_changed_at;
 
-  PORTB &= (byte)~_BV(lpb);
+  PORTB &= (byte)~_BV(pin_out);
   delay(300);
-  if (sm) say_st();
+  if (straight_mode) say_st();
   else say_pd();
   update_output();
 }
@@ -219,31 +219,31 @@ void loop()
   byte md = 0;
   byte mh = 0;
 
-  if (d != rd) {
-    rd = d;
-    dt = now;
+  if (d != dit_raw) {
+    dit_raw = d;
+    dit_changed_at = now;
   }
 
-  if (h != rh) {
-    rh = h;
-    ht = now;
+  if (h != dah_raw) {
+    dah_raw = h;
+    dah_changed_at = now;
   }
 
-  if (rd != dd && (long)(now - dt) >= db_ms) {
-    dd = rd;
+  if (dit_raw != dit_state && (long)(now - dit_changed_at) >= db_ms) {
+    dit_state = dit_raw;
     md = 1;
   }
 
-  if (rh != hd && (long)(now - ht) >= db_ms) {
-    hd = rh;
+  if (dah_raw != dah_state && (long)(now - dah_changed_at) >= db_ms) {
+    dah_state = dah_raw;
     mh = 1;
   }
 
-  if (sm) {
-    byte k = dd || hd;
+  if (straight_mode) {
+    byte k = dit_state || dah_state;
 
-    if (k != kd) {
-      kd = k;
+    if (k != straight_down) {
+      straight_down = k;
 
       send_straight(k);
     }
@@ -251,13 +251,13 @@ void loop()
     return;
   }
 
-  if (md) keyer_set(0, dd);
-  if (mh) keyer_set(1, hd);
+  if (md) keyer_set(0, dit_state);
+  if (mh) keyer_set(1, dah_state);
 
   keyer_tick(now);
 
-  if (md) mq_add(1, dd);
-  if (mh) mq_add(2, hd);
+  if (md) mq_add(1, dit_state);
+  if (mh) mq_add(2, dah_state);
 
   mq_send();
 
