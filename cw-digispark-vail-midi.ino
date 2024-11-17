@@ -20,10 +20,10 @@ byte keyer_output;
 byte keyer_state;
 byte paddle_pressed[2];
 byte current_elem;
-byte elem_q[4];
+byte elem_q[elem_q_sz];
 byte elem_q_len;
-byte midi_note_q[8];
-byte midi_vel_q[8];
+byte midi_note_q[midi_q_sz];
+byte midi_vel_q[midi_q_sz];
 byte midi_q_head;
 byte midi_q_len;
 unsigned long dit_changed_at;
@@ -67,7 +67,7 @@ void send_note(byte n, byte v)
 void send_straight(byte v)
 {
   straight_output = v;
-  midi_note(0, v);
+  midi_note(note_straight, v);
   USBMIDI.flush();
   update_output();
 }
@@ -76,10 +76,11 @@ void mq_add(byte n, byte v)
 {
   byte t;
 
-  if (midi_q_len > 7) return;
+  // usb can stall a bit, note edges wait here
+  if (midi_q_len >= midi_q_sz) return;
 
   t = midi_q_head + midi_q_len;
-  if (t > 7) t -= 8;
+  if (t >= midi_q_sz) t -= midi_q_sz;
 
   midi_note_q[t] = n;
   midi_vel_q[t] = v;
@@ -92,7 +93,7 @@ void mq_send()
 
   send_note(midi_note_q[midi_q_head], midi_vel_q[midi_q_head]);
   midi_q_head++;
-  if (midi_q_head > 7) midi_q_head = 0;
+  if (midi_q_head >= midi_q_sz) midi_q_head = 0;
   midi_q_len--;
 }
 
@@ -100,17 +101,18 @@ void queue_add(byte k)
 {
   byte i;
 
+  // keyer queue is smol
   for (i = 0; i < elem_q_len; i++)
     if (elem_q[i] == k) return;
 
-  if (elem_q_len < 4) elem_q[elem_q_len++] = k;
+  if (elem_q_len < elem_q_sz) elem_q[elem_q_len++] = k;
 }
 
 byte queue_shift()
 {
   byte i, k;
 
-  if (!elem_q_len) return 255;
+  if (!elem_q_len) return no_elem;
 
   k = elem_q[0];
   for (i = 1; i < elem_q_len; i++) elem_q[i - 1] = elem_q[i];
@@ -128,6 +130,7 @@ byte keyer_next()
 {
   byte k;
 
+  // re-add held paddles only at boundaries
   for (k = 0; k < 2; k++)
     if (paddle_pressed[k]) queue_add(k);
 
@@ -137,8 +140,8 @@ byte keyer_next()
 void keyer_start(byte e, unsigned long now)
 {
   current_elem = e;
-  keyer_state = e ? keyer_dah : keyer_dit;
-  elem_deadline = now + (e ? dit_ms * 3 : dit_ms);
+  keyer_state = e == elem_dah ? keyer_dah : keyer_dit;
+  elem_deadline = now + (e == elem_dah ? dit_ms * 3 : dit_ms);
   keyer_output = 1;
   update_output();
 }
@@ -147,7 +150,7 @@ void keyer_tick(unsigned long now)
 {
   if (keyer_state == keyer_idle) {
     byte e = keyer_next();
-    if (e != 255) keyer_start(e, now);
+    if (e != no_elem) keyer_start(e, now);
     return;
   }
 
@@ -162,10 +165,10 @@ void keyer_tick(unsigned long now)
   }
 
   byte e = keyer_next();
-  if (e != 255) keyer_start(e, now);
+  if (e != no_elem) keyer_start(e, now);
   else {
     keyer_state = keyer_idle;
-    current_elem = 255;
+    current_elem = no_elem;
   }
 }
 
@@ -197,9 +200,9 @@ void setup()
   dit_raw = dit_state;
   dah_raw = dah_state;
   straight_down = dit_state || dah_state;
-  paddle_pressed[0] = dit_state;
-  paddle_pressed[1] = dah_state;
-  current_elem = 255;
+  paddle_pressed[elem_dit] = dit_state;
+  paddle_pressed[elem_dah] = dah_state;
+  current_elem = no_elem;
   elem_q_len = 0;
   dit_changed_at = millis();
   dah_changed_at = dit_changed_at;
@@ -219,6 +222,7 @@ void loop()
   byte md = 0;
   byte mh = 0;
 
+  // make the contacts calm down first
   if (d != dit_raw) {
     dit_raw = d;
     dit_changed_at = now;
@@ -242,6 +246,7 @@ void loop()
   if (straight_mode) {
     byte k = dit_state || dah_state;
 
+    // straight mode is dumb on purpose
     if (k != straight_down) {
       straight_down = k;
 
@@ -251,13 +256,14 @@ void loop()
     return;
   }
 
-  if (md) keyer_set(0, dit_state);
-  if (mh) keyer_set(1, dah_state);
+  if (md) keyer_set(elem_dit, dit_state);
+  if (mh) keyer_set(elem_dah, dah_state);
 
+  // local keyer first, usb later
   keyer_tick(now);
 
-  if (md) mq_add(1, dit_state);
-  if (mh) mq_add(2, dah_state);
+  if (md) mq_add(note_dit, dit_state);
+  if (mh) mq_add(note_dah, dah_state);
 
   mq_send();
 
