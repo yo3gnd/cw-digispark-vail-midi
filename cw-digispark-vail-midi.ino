@@ -7,22 +7,27 @@
 #define hpb PB0
 #define lpb PB1
 #define dit_ms 60
+#define db_ms 4
 
 byte sm;
 byte dd;
 byte hd;
+byte rd;
+byte rh;
 byte kd;
 byte straight_output;
 byte keyer_output;
 byte keyer_state;
 byte kp[2];
-byte pm;
 byte ke;
-byte lk;
+byte q[4];
+byte qn;
 byte mn[8];
 byte mv[8];
 byte mi;
 byte mq;
+unsigned long dt;
+unsigned long ht;
 unsigned long et;
 
 byte gpio_read_dit()
@@ -91,69 +96,76 @@ void mq_send()
   mq--;
 }
 
+void queue_add(byte k)
+{
+  byte i;
+
+  for (i = 0; i < qn; i++)
+    if (q[i] == k) return;
+
+  if (qn < 4) q[qn++] = k;
+}
+
+byte queue_shift()
+{
+  byte i, k;
+
+  if (!qn) return 255;
+
+  k = q[0];
+  for (i = 1; i < qn; i++) q[i - 1] = q[i];
+  qn--;
+  return k;
+}
+
 void keyer_set(byte k, byte v)
 {
   kp[k] = v;
-  if (!v) return;
-
-  lk = k;
-  if (keyer_state != keyer_idle) pm |= _BV(k);
+  if (v) queue_add(k);
 }
 
 byte keyer_next()
 {
-  byte o;
+  byte k;
 
-  if (ke < 2) {
-    o = ke ^ 1;
+  for (k = 0; k < 2; k++)
+    if (kp[k]) queue_add(k);
 
-    if (pm & _BV(o)) return o;
-    if (kp[0] && kp[1]) return o;
-    if (kp[ke]) return ke;
-    if (pm & _BV(ke)) return ke;
-    return 255;
-  }
-
-  if (kp[0] && kp[1]) return lk;
-  if (kp[0]) return 0;
-  if (kp[1]) return 1;
-  return 255;
+  return queue_shift();
 }
 
-void keyer_start(byte e)
+void keyer_start(byte e, unsigned long now)
 {
   ke = e;
-  pm = 0;
   keyer_state = e ? keyer_dah : keyer_dit;
-  et = millis() + (e ? dit_ms * 3 : dit_ms);
+  et = now + (e ? dit_ms * 3 : dit_ms);
   keyer_output = 1;
   update_output();
 }
 
-void keyer_tick()
+void keyer_tick(unsigned long now)
 {
   if (keyer_state == keyer_idle) {
     byte e = keyer_next();
-    if (e != 255) keyer_start(e);
+    if (e != 255) keyer_start(e, now);
     return;
   }
 
-  if ((long)(millis() - et) < 0) return;
+  if ((long)(now - et) < 0) return;
 
   if (keyer_state == keyer_dit || keyer_state == keyer_dah) {
     keyer_output = 0;
     update_output();
     keyer_state = keyer_gap;
-    et = millis() + dit_ms;
+    et = now + dit_ms;
     return;
   }
 
   byte e = keyer_next();
-  if (e != 255) keyer_start(e);
+  if (e != 255) keyer_start(e, now);
   else {
     keyer_state = keyer_idle;
     ke = 255;
-    pm = 0;
   }
 }
 
@@ -182,12 +194,15 @@ void setup()
 
   dd = gpio_read_dit();
   hd = gpio_read_dah();
+  rd = dd;
+  rh = hd;
   kd = dd || hd;
   kp[0] = dd;
   kp[1] = hd;
-  pm = 0;
   ke = 255;
-  lk = hd ? 1 : 0;
+  qn = 0;
+  dt = millis();
+  ht = dt;
 
   PORTB &= (byte)~_BV(lpb);
   delay(300);
@@ -198,13 +213,34 @@ void setup()
 
 void loop()
 {
+  unsigned long now = millis();
   byte d = gpio_read_dit();
   byte h = gpio_read_dah();
   byte md = 0;
   byte mh = 0;
 
+  if (d != rd) {
+    rd = d;
+    dt = now;
+  }
+
+  if (h != rh) {
+    rh = h;
+    ht = now;
+  }
+
+  if (rd != dd && (long)(now - dt) >= db_ms) {
+    dd = rd;
+    md = 1;
+  }
+
+  if (rh != hd && (long)(now - ht) >= db_ms) {
+    hd = rh;
+    mh = 1;
+  }
+
   if (sm) {
-    byte k = d || h;
+    byte k = dd || hd;
 
     if (k != kd) {
       kd = k;
@@ -215,22 +251,13 @@ void loop()
     return;
   }
 
-  if (d != dd) {
-    dd = d;
-    keyer_set(0, d);
-    md = 1;
-  }
+  if (md) keyer_set(0, dd);
+  if (mh) keyer_set(1, hd);
 
-  if (h != hd) {
-    hd = h;
-    keyer_set(1, h);
-    mh = 1;
-  }
+  keyer_tick(now);
 
-  keyer_tick();
-
-  if (md) mq_add(1, d);
-  if (mh) mq_add(2, h);
+  if (md) mq_add(1, dd);
+  if (mh) mq_add(2, hd);
 
   mq_send();
 
