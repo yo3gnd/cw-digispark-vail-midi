@@ -172,6 +172,36 @@ void keyer_tick(unsigned long now)
   }
 }
 
+void scan_inputs(unsigned long now, byte *md, byte *mh)
+{
+  byte d = gpio_read_dit();
+  byte h = gpio_read_dah();
+
+  *md = 0;
+  *mh = 0;
+
+  // make the contacts calm down first
+  if (d != dit_raw) {
+    dit_raw = d;
+    dit_changed_at = now;
+  }
+
+  if (h != dah_raw) {
+    dah_raw = h;
+    dah_changed_at = now;
+  }
+
+  if (dit_raw != dit_state && (long)(now - dit_changed_at) >= db_ms) {
+    dit_state = dit_raw;
+    *md = 1;
+  }
+
+  if (dah_raw != dah_state && (long)(now - dah_changed_at) >= db_ms) {
+    dah_state = dah_raw;
+    *mh = 1;
+  }
+}
+
 void setup()
 {
   DDRB &= (byte)~(_BV(pin_dit) | _BV(pin_dah));
@@ -217,31 +247,10 @@ void setup()
 void loop()
 {
   unsigned long now = millis();
-  byte d = gpio_read_dit();
-  byte h = gpio_read_dah();
   byte md = 0;
   byte mh = 0;
 
-  // make the contacts calm down first
-  if (d != dit_raw) {
-    dit_raw = d;
-    dit_changed_at = now;
-  }
-
-  if (h != dah_raw) {
-    dah_raw = h;
-    dah_changed_at = now;
-  }
-
-  if (dit_raw != dit_state && (long)(now - dit_changed_at) >= db_ms) {
-    dit_state = dit_raw;
-    md = 1;
-  }
-
-  if (dah_raw != dah_state && (long)(now - dah_changed_at) >= db_ms) {
-    dah_state = dah_raw;
-    mh = 1;
-  }
+  scan_inputs(now, &md, &mh);
 
   if (straight_mode) {
     byte k = dit_state || dah_state;
