@@ -210,6 +210,46 @@ void scan_inputs(unsigned long now, byte *md, byte *mh)
   }
 }
 
+void run_straight()
+{
+  byte k = io.dit_state || io.dah_state;
+
+  // straight mode is dumb on purpose
+  if (k != io.straight_down) {
+    io.straight_down = k;
+
+    send_straight(k);
+  }
+}
+
+void run_paddle(unsigned long now, byte md, byte mh)
+{
+  if (md) keyer_set(elem_dit, io.dit_state);
+  if (mh) keyer_set(elem_dah, io.dah_state);
+
+  keyer_tick(now);
+}
+
+void do_local(unsigned long now, byte md, byte mh)
+{
+  // local keyer first, usb later
+  if (io.straight_mode) run_straight();
+  else run_paddle(now, md, mh);
+}
+
+void do_usb(byte md, byte mh)
+{
+  if (!io.straight_mode) {
+    if (md) mq_add(note_dit, io.dit_state);
+    if (mh) mq_add(note_dah, io.dah_state);
+
+    mq_send();
+  }
+
+  USBMIDI.poll();
+  while (USBMIDI.available()) USBMIDI.read();
+}
+
 void setup()
 {
   DDRB &= (byte)~(_BV(pin_dit) | _BV(pin_dah));
@@ -259,31 +299,6 @@ void loop()
   byte mh = 0;
 
   scan_inputs(now, &md, &mh);
-
-  if (io.straight_mode) {
-    byte k = io.dit_state || io.dah_state;
-
-    // straight mode is dumb on purpose
-    if (k != io.straight_down) {
-      io.straight_down = k;
-
-      send_straight(k);
-    }
-
-    return;
-  }
-
-  if (md) keyer_set(elem_dit, io.dit_state);
-  if (mh) keyer_set(elem_dah, io.dah_state);
-
-  // local keyer first, usb later
-  keyer_tick(now);
-
-  if (md) mq_add(note_dit, io.dit_state);
-  if (mh) mq_add(note_dah, io.dah_state);
-
-  mq_send();
-
-  USBMIDI.poll();
-  while (USBMIDI.available()) USBMIDI.read();
+  do_local(now, md, mh);
+  do_usb(md, mh);
 }
