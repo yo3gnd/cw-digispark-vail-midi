@@ -237,17 +237,24 @@ void do_local(unsigned long now, byte md, byte mh)
   else run_paddle(now, md, mh);
 }
 
-void do_usb(byte md, byte mh)
+void usb_drain()
 {
-  if (!io.straight_mode) {
-    if (md) mq_add(note_dit, io.dit_state);
-    if (mh) mq_add(note_dah, io.dah_state);
-
-    mq_send();
-  }
-
   USBMIDI.poll();
   while (USBMIDI.available()) USBMIDI.read();
+}
+
+void usb_paddle(byte md, byte mh)
+{
+  if (md) mq_add(note_dit, io.dit_state);
+  if (mh) mq_add(note_dah, io.dah_state);
+
+  mq_send();
+}
+
+void do_usb(byte md, byte mh)
+{
+  if (!io.straight_mode) usb_paddle(md, mh);
+  usb_drain();
 }
 
 void setup()
@@ -260,8 +267,7 @@ void setup()
   unsigned long held_since = 0;
 
   while (millis() - boot_start < 1500) {
-    USBMIDI.poll();
-    while (USBMIDI.available()) USBMIDI.read();
+    usb_drain();
 
     if (gpio_read_dit() || gpio_read_dah()) {
       if (!held_since) held_since = millis();
