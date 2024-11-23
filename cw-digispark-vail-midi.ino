@@ -8,6 +8,9 @@
 #define pin_out PB1
 #define dit_ms 60
 #define db_ms 4
+#define boot_scan_ms 1500
+#define boot_hold_ms 900
+#define startup_delay_ms 300
 
 struct io_s {
   byte straight_mode;
@@ -56,9 +59,9 @@ void set_led(byte v)
 
 void midi_note(byte n, byte v)
 {
-  USBMIDI.write(v ? 0x90 : 0x80);
+  USBMIDI.write(v ? midi_note_on : midi_note_off);
   USBMIDI.write(n);
-  USBMIDI.write(v ? 0x7f : 0x00);
+  USBMIDI.write(v ? midi_vel_on : midi_vel_off);
 }
 
 void update_output()
@@ -257,28 +260,34 @@ void do_usb(byte md, byte mh)
   usb_drain();
 }
 
-void setup()
+void setup_pins()
 {
   DDRB &= (byte)~(_BV(pin_dit) | _BV(pin_dah));
   PORTB |= _BV(pin_dit) | _BV(pin_dah);
   DDRB |= _BV(pin_out);
+}
 
+void detect_straight()
+{
   unsigned long boot_start = millis();
   unsigned long held_since = 0;
 
-  while (millis() - boot_start < 1500) {
+  while (millis() - boot_start < boot_scan_ms) {
     usb_drain();
 
     if (gpio_read_dit() || gpio_read_dah()) {
       if (!held_since) held_since = millis();
 
-      if (millis() - held_since > 900) {
+      if (millis() - held_since > boot_hold_ms) {
         io.straight_mode = 1;
         break;
       }
     } else held_since = 0;
   }
+}
 
+void seed_state()
+{
   io.dit_state = gpio_read_dit();
   io.dah_state = gpio_read_dah();
   io.dit_raw = io.dit_state;
@@ -290,12 +299,23 @@ void setup()
   key.q_len = 0;
   io.dit_changed_at = millis();
   io.dah_changed_at = io.dit_changed_at;
+}
 
+void startup_blink()
+{
   PORTB &= (byte)~_BV(pin_out);
-  delay(300);
+  delay(startup_delay_ms);
   if (io.straight_mode) say_st();
   else say_pd();
   update_output();
+}
+
+void setup()
+{
+  setup_pins();
+  detect_straight();
+  seed_state();
+  startup_blink();
 }
 
 void loop()
