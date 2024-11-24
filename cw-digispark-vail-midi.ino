@@ -183,13 +183,13 @@ void keyer_tick(unsigned long now)
   }
 }
 
-void scan_inputs(unsigned long now, byte *md, byte *mh)
+void scan_inputs(unsigned long now, byte *edge_dit, byte *edge_dah)
 {
   byte d = gpio_read_dit();
   byte h = gpio_read_dah();
 
-  *md = 0;
-  *mh = 0;
+  *edge_dit = 0;
+  *edge_dah = 0;
 
   // make the contacts calm down first
   if (d != io.dit_raw) {
@@ -204,12 +204,12 @@ void scan_inputs(unsigned long now, byte *md, byte *mh)
 
   if (io.dit_raw != io.dit_state && (long)(now - io.dit_changed_at) >= db_ms) {
     io.dit_state = io.dit_raw;
-    *md = 1;
+    *edge_dit = 1;
   }
 
   if (io.dah_raw != io.dah_state && (long)(now - io.dah_changed_at) >= db_ms) {
     io.dah_state = io.dah_raw;
-    *mh = 1;
+    *edge_dah = 1;
   }
 }
 
@@ -225,19 +225,19 @@ void run_straight()
   }
 }
 
-void run_paddle(unsigned long now, byte md, byte mh)
+void run_paddle(unsigned long now, byte edge_dit, byte edge_dah)
 {
-  if (md) keyer_set(elem_dit, io.dit_state);
-  if (mh) keyer_set(elem_dah, io.dah_state);
+  if (edge_dit) keyer_set(elem_dit, io.dit_state);
+  if (edge_dah) keyer_set(elem_dah, io.dah_state);
 
   keyer_tick(now);
 }
 
-void do_local(unsigned long now, byte md, byte mh)
+void do_local(unsigned long now, byte edge_dit, byte edge_dah)
 {
   // local keyer first, usb later
   if (io.straight_mode) run_straight();
-  else run_paddle(now, md, mh);
+  else run_paddle(now, edge_dit, edge_dah);
 }
 
 void usb_drain()
@@ -246,17 +246,17 @@ void usb_drain()
   while (USBMIDI.available()) USBMIDI.read();
 }
 
-void usb_paddle(byte md, byte mh)
+void usb_paddle(byte edge_dit, byte edge_dah)
 {
-  if (md) mq_add(note_dit, io.dit_state);
-  if (mh) mq_add(note_dah, io.dah_state);
+  if (edge_dit) mq_add(note_dit, io.dit_state);
+  if (edge_dah) mq_add(note_dah, io.dah_state);
 
   mq_send();
 }
 
-void do_usb(byte md, byte mh)
+void do_usb(byte edge_dit, byte edge_dah)
 {
-  if (!io.straight_mode) usb_paddle(md, mh);
+  if (!io.straight_mode) usb_paddle(edge_dit, edge_dah);
   usb_drain();
 }
 
@@ -321,10 +321,10 @@ void setup()
 void loop()
 {
   unsigned long now = millis();
-  byte md = 0;
-  byte mh = 0;
+  byte edge_dit = 0;
+  byte edge_dah = 0;
 
-  scan_inputs(now, &md, &mh);
-  do_local(now, md, mh);
-  do_usb(md, mh);
+  scan_inputs(now, &edge_dit, &edge_dah);
+  do_local(now, edge_dit, edge_dah);
+  do_usb(edge_dit, edge_dah);
 }
