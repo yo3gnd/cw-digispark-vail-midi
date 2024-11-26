@@ -6,11 +6,13 @@
 #define pin_dit PB2
 #define pin_dah PB0
 #define pin_out PB1
-#define dit_ms 60
+#define dit0_ms 60
 #define db_ms 4
 #define boot_scan_ms 1500
 #define boot_hold_ms 900
 #define startup_delay_ms 300
+
+byte dit_ms;
 
 struct io_s {
   byte straight_mode;
@@ -39,6 +41,8 @@ struct midi_s {
   byte vel[midi_q_sz];
   byte head;
   byte len;
+  byte rs;
+  byte cc;
 } midi;
 
 byte gpio_read_dit()
@@ -240,10 +244,38 @@ void do_local(unsigned long now, byte edge_dit, byte edge_dah)
   else run_paddle(now, edge_dit, edge_dah);
 }
 
+void usb_byte(byte b)
+{
+  if (b & 0x80) {
+    midi.rs = b;
+    midi.cc = no_elem;
+    return;
+  }
+
+  if ((midi.rs & 0xf0) != 0xb0) return;
+
+  if (midi.cc == no_elem) {
+    midi.cc = b;
+    return;
+  }
+
+  if (midi.cc != 1) {
+    midi.cc = no_elem;
+    return;
+  }
+
+  midi.cc = no_elem;
+  if (b < 20) b = 20;
+  else if (b > 120) b = 120;
+  dit_ms = b << 1;
+
+  if (key.state == keyer_gap) key.deadline = millis() + dit_ms;
+}
+
 void usb_drain()
 {
   USBMIDI.poll();
-  while (USBMIDI.available()) USBMIDI.read();
+  while (USBMIDI.available()) usb_byte(USBMIDI.read());
 }
 
 void usb_paddle(byte edge_dit, byte edge_dah)
@@ -288,6 +320,7 @@ void detect_straight()
 
 void seed_state()
 {
+  dit_ms = dit0_ms;
   io.dit_state = gpio_read_dit();
   io.dah_state = gpio_read_dah();
   io.dit_raw = io.dit_state;
