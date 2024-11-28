@@ -6,11 +6,15 @@
 #define pin_dit PB2
 #define pin_dah PB0
 #define pin_out PB1
+#ifndef ACTIVE_BUZZER
+#define ACTIVE_BUZZER 0
+#endif
 #define dit0_ms 60
 #define db_ms 4
 #define boot_scan_ms 1500
 #define boot_hold_ms 900
 #define startup_delay_ms 300
+#define buzz_ocr 145
 
 byte dit_ms;
 
@@ -55,10 +59,31 @@ byte gpio_read_dah()
   return !(PINB & _BV(pin_dah));
 }
 
+#if !ACTIVE_BUZZER
+void buzz_init()
+{
+  GTCCR = 0;
+  TCCR1 = _BV(CTC1) | _BV(CS13) | _BV(CS10);
+  OCR1A = buzz_ocr;
+  OCR1C = buzz_ocr;
+  PORTB &= (byte)~_BV(pin_out);
+}
+#endif
+
 void set_led(byte v)
 {
+#if ACTIVE_BUZZER
   if (v) PORTB |= _BV(pin_out);
   else PORTB &= (byte)~_BV(pin_out);
+#else
+  if (v) {
+    TCCR1 &= (byte)~_BV(COM1A1);
+    TCCR1 |= _BV(COM1A0);
+  } else {
+    TCCR1 &= (byte)~(_BV(COM1A1) | _BV(COM1A0));
+    PORTB &= (byte)~_BV(pin_out);
+  }
+#endif
 }
 
 void midi_note(byte n, byte v)
@@ -297,6 +322,9 @@ void setup_pins()
   DDRB &= (byte)~(_BV(pin_dit) | _BV(pin_dah));
   PORTB |= _BV(pin_dit) | _BV(pin_dah);
   DDRB |= _BV(pin_out);
+#if !ACTIVE_BUZZER
+  buzz_init();
+#endif
 }
 
 void detect_straight()
