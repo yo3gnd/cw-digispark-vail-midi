@@ -14,7 +14,8 @@
 #define boot_scan_ms 1500
 #define boot_hold_ms 900
 #define startup_delay_ms 300
-#define buzz_ocr 145
+#define buzz_hz 700
+#define buzz_t0_top 183
 
 byte dit_ms;
 
@@ -62,11 +63,29 @@ byte gpio_read_dah()
 #if !ACTIVE_BUZZER
 void buzz_init()
 {
-  GTCCR = 0;
-  TCCR1 = _BV(CTC1) | _BV(CS13) | _BV(CS10);
-  OCR1A = buzz_ocr;
-  OCR1C = buzz_ocr;
+  TCCR0B &= (byte)~(_BV(CS02) | _BV(CS01) | _BV(CS00) | _BV(WGM02));
+  TCCR0A &= (byte)~(_BV(COM0B1) | _BV(COM0B0) | _BV(WGM00));
+  TCCR0A |= _BV(WGM01);
+  OCR0A = buzz_t0_top;
+  OCR0B = 0;
+  TCNT0 = 0;
+}
+
+void buzz_on()
+{
+  TCNT0 = 0;
+  TCCR0A &= (byte)~_BV(COM0B1);
+  TCCR0A |= _BV(COM0B0);
+  TCCR0B &= (byte)~(_BV(CS02) | _BV(CS01) | _BV(CS00));
+  TCCR0B |= _BV(CS01) | _BV(CS00);
+}
+
+void buzz_off()
+{
+  TCCR0B &= (byte)~(_BV(CS02) | _BV(CS01) | _BV(CS00));
+  TCCR0A &= (byte)~(_BV(COM0B1) | _BV(COM0B0));
   PORTB &= (byte)~_BV(pin_out);
+  TCNT0 = 0;
 }
 #endif
 
@@ -76,13 +95,8 @@ void set_led(byte v)
   if (v) PORTB |= _BV(pin_out);
   else PORTB &= (byte)~_BV(pin_out);
 #else
-  if (v) {
-    TCCR1 &= (byte)~_BV(COM1A1);
-    TCCR1 |= _BV(COM1A0);
-  } else {
-    TCCR1 &= (byte)~(_BV(COM1A1) | _BV(COM1A0));
-    PORTB &= (byte)~_BV(pin_out);
-  }
+  if (v) buzz_on();
+  else buzz_off();
 #endif
 }
 
