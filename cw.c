@@ -1,19 +1,17 @@
+#include "user.h"
 #include <Arduino.h>
 #include <avr/io.h>
 
 #define lpb PB1
-#ifndef ACTIVE_BUZZER
-#define ACTIVE_BUZZER 0
-#endif
 
-#if !ACTIVE_BUZZER
+#if !USER_ACTIVE_BUZZER
 extern void buzz_on();
 extern void buzz_off();
 #endif
 
 static void led_on()
 {
-#if ACTIVE_BUZZER
+#if USER_ACTIVE_BUZZER
   PORTB |= _BV(lpb);
 #else
   buzz_on();
@@ -22,7 +20,7 @@ static void led_on()
 
 static void led_off()
 {
-#if ACTIVE_BUZZER
+#if USER_ACTIVE_BUZZER
   PORTB &= (byte)~_BV(lpb);
 #else
   buzz_off();

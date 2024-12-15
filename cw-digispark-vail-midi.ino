@@ -1,3 +1,4 @@
+#include "user.h"
 #include "src/usbmidi.h"
 #include "cw.h"
 #include "keyer.h"
@@ -6,9 +7,6 @@
 #define pin_dit PB2
 #define pin_dah PB0
 #define pin_out PB1
-#ifndef ACTIVE_BUZZER
-#define ACTIVE_BUZZER 0
-#endif
 #define dit0_ms 60
 #define db_ms 4
 #define boot_scan_ms 1500
@@ -60,7 +58,7 @@ byte gpio_read_dah()
   return !(PINB & _BV(pin_dah));
 }
 
-#if !ACTIVE_BUZZER
+#if !USER_ACTIVE_BUZZER
 extern "C" void buzz_init()
 {
   TCCR0B &= (byte)~(_BV(CS02) | _BV(CS01) | _BV(CS00) | _BV(WGM02));
@@ -91,7 +89,7 @@ extern "C" void buzz_off()
 
 void set_led(byte v)
 {
-#if ACTIVE_BUZZER
+#if USER_ACTIVE_BUZZER
   if (v) PORTB |= _BV(pin_out);
   else PORTB &= (byte)~_BV(pin_out);
 #else
@@ -336,13 +334,14 @@ void setup_pins()
   DDRB &= (byte)~(_BV(pin_dit) | _BV(pin_dah));
   PORTB |= _BV(pin_dit) | _BV(pin_dah);
   DDRB |= _BV(pin_out);
-#if !ACTIVE_BUZZER
+#if !USER_ACTIVE_BUZZER
   buzz_init();
 #endif
 }
 
 void detect_straight()
 {
+#if USER_DEFAULT_PADDLE
   unsigned long boot_start = millis();
   unsigned long held_since = 0;
 
@@ -358,6 +357,9 @@ void detect_straight()
       }
     } else held_since = 0;
   }
+#else
+  io.straight_mode = 1;
+#endif
 }
 
 void seed_state()
