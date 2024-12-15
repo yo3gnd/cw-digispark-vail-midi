@@ -61,7 +61,7 @@ byte gpio_read_dah()
 }
 
 #if !ACTIVE_BUZZER
-void buzz_init()
+extern "C" void buzz_init()
 {
   TCCR0B &= (byte)~(_BV(CS02) | _BV(CS01) | _BV(CS00) | _BV(WGM02));
   TCCR0A &= (byte)~(_BV(COM0B1) | _BV(COM0B0) | _BV(WGM00));
@@ -71,7 +71,7 @@ void buzz_init()
   TCNT0 = 0;
 }
 
-void buzz_on()
+extern "C" void buzz_on()
 {
   TCNT0 = 0;
   TCCR0A &= (byte)~_BV(COM0B1);
@@ -80,7 +80,7 @@ void buzz_on()
   TCCR0B |= _BV(CS01) | _BV(CS00);
 }
 
-void buzz_off()
+extern "C" void buzz_off()
 {
   TCCR0B &= (byte)~(_BV(CS02) | _BV(CS01) | _BV(CS00));
   TCCR0A &= (byte)~(_BV(COM0B1) | _BV(COM0B0));
