@@ -15,6 +15,10 @@ User settings live in `user.h`:
 
 If `USER_DEFAULT_PADDLE` is `1`, it starts in paddle mode and a long hold on either input at power-up switches it to straight key mode. If it is `0`, it simply starts in straight mode.
 
+<p align="center">
+  <img src="docs/howto.webp" alt="Wiring and startup howto" width="1000">
+</p>
+
 ## Why This Exists
 
 The idea was simple enough: can one get the useful bits of MIDI on a Digispark, rather than pretending to be a USB keyboard and hoping the browser still has focus. In practice, yes. MIDI over V-USB on a low-speed USB 1.1 device is not really within spec, which is already a slightly comic place to begin, but it still behaves better with Vail than the keyboard approach. No focus nonsense, no stray keypresses into whatever window happened to be in front, and a proper local sidetone rather than waiting for the browser to notice.
