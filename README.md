@@ -35,6 +35,13 @@ Getting the keyer right was its own small punishment. The USB poll path is slow 
 
 There is probably something faintly Sisyphus-like in optimising an ATtiny85 for days on end just to save two dollars on a separate keyer interface. One pushes a very small rock up a very petty hill, then shaves three bytes off a parser and calls it progress. Still, the rock is now at the top, more or less. It keys Vail, it gives a local sidetone, it honours WPM, it can start as straight or paddle, and it manages all that on a device with barely enough room for its own bad decisions.
 
+<p align="center">
+  <img src="docs/Sisyphus.webp" alt="Sisyphus comic crop" width="1000">
+</p>
+<p align="center">
+  <sub><a href="https://existentialcomics.com/">https://existentialcomics.com/</a> was actually right.</sub>
+</p>
+
 ## Build
 
 - install `Digistump AVR Boards`
